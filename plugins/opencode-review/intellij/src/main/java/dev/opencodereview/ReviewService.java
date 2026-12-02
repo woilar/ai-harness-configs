@@ -26,10 +26,15 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
         public ArrayList<ReviewComment> trash = new ArrayList<>();
         public PendingTransfer pending;
         public ArrayList<ReviewThread> threads=new ArrayList<>();
+        public ArrayList<String> deletedDiscussions=new ArrayList<>();
         public ArrayList<String> removedThreadIDs=new ArrayList<>();
         public ArrayList<ReviewComment> lastTransferred = new ArrayList<>();
     }
     private final Project project;
+    private record Archived(DeletedEntry entry, String payload) {}
+    private final ArrayList<Archived> deleted = new ArrayList<>();
+    private static final com.google.gson.Gson JSON = new com.google.gson.Gson();
+    final DetachedThreads windows = new DetachedThreads(this);
     private QueueState state = new QueueState();
     private final Map<String, ReviewAnchor> anchors = new HashMap<>();
     private final Map<Editor, ReviewEditorSession> editors = new IdentityHashMap<>();
@@ -45,6 +50,7 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
 
     @Override public synchronized QueueState getState() {
         QueueState copy = new QueueState(); copy.pending = state.pending;
+        for (var d : deleted) copy.deletedDiscussions.add(d.payload());
         copy.removedThreadIDs.addAll(state.removedThreadIDs);
         for (ReviewThread thread : state.threads) {
             var saved=new ReviewThread(thread);
@@ -70,6 +76,15 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
         state = new QueueState();selectedThreadID=null;lastDeletedID=null;
         state.pending = loaded.pending;
         if(loaded.removedThreadIDs!=null)for(String id:loaded.removedThreadIDs)if(id!=null&&!id.isBlank()&&!state.removedThreadIDs.contains(id))state.removedThreadIDs.add(id);
+        deleted.clear();
+        if (loaded.deletedDiscussions != null) for (String entry : loaded.deletedDiscussions) {
+            if (deleted.size() == 3) break;
+            try {
+                var d = unpack(entry);
+                if (d != null && d.valid() && validNote(d.thread.root) && state.removedThreadIDs.contains(d.thread.id)
+                    && deleted.stream().noneMatch(old -> old.entry().id().equals(d.thread.id))) deleted.add(new Archived(describe(d),entry));
+            } catch (com.google.gson.JsonParseException | IllegalArgumentException ignored) { /* Keep the deletion marker. */ }
+        }
         // Older releases retained resolved transcripts. Migrate them to ID-only deletion markers.
         if(loaded.threads!=null)for(var t:loaded.threads)if(t!=null&&t.resolved&&t.id!=null&&!state.removedThreadIDs.contains(t.id))state.removedThreadIDs.add(t.id);
         if(loaded.threads!=null)for(var thread:loaded.threads)if(thread!=null&&!state.removedThreadIDs.contains(thread.id)&&validNote(thread.root)&&thread.id!=null&&thread.sessionID!=null&&thread.directory!=null&&thread.turns!=null&&thread.turns.size()<=100&&state.threads.size()<100)
@@ -590,7 +605,7 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
             selectedThreadID=id;t.expanded=true;note=new ReviewComment(t.root);}
         changed();return note;
     }
-    void toggleThread(String id){synchronized(this){for(var t:state.threads)if(t.id.equals(id)){t.expanded=!t.expanded;selectedThreadID=id;}}changed();}
+    void toggleThread(String id){if(windows.focus(id))return;synchronized(this){for(var t:state.threads)if(t.id.equals(id)){t.expanded=!t.expanded;selectedThreadID=id;}}changed();}
     /** Archive is reversible and never deletes drafts, queued replies, or read markers. */
     void setThreadArchived(String id,boolean archived){
         synchronized(this){
@@ -605,13 +620,17 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
         if(pending()!=null){error("Дождись подтверждения отправки перед удалением обсуждения.");return;}
         if(thread(id)==null)return;
         int answer=Messages.showDialog(project,
-            "Будут удалены переписка и неотправленные ответы этого обсуждения.\nСообщения в OpenCode останутся.\n\nВосстановление обсуждения пока недоступно.",
+            "Будут удалены переписка и неотправленные ответы этого обсуждения.\nСообщения в OpenCode останутся.\n\nВ корзине можно восстановить три последних удалённых обсуждения.",
             "Удалить обсуждение?",new String[]{"Удалить обсуждение","Отмена"},1,Messages.getWarningIcon());
         if(answer==0)com.intellij.openapi.application.WriteIntentReadAction.run(()->resolveThread(id));
     }
     void resolveThread(String id){
         synchronized(this){
             if(state.pending!=null||state.threads.stream().noneMatch(t->t.id.equals(id)))return;
+            var saved = new DeletedDiscussion(state.threads.stream().filter(t->t.id.equals(id)).findFirst().orElseThrow(), state);
+            var payload = Base64.getEncoder().encodeToString(JSON.toJson(saved).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            deleted.addFirst(new Archived(describe(saved),payload));
+            if(deleted.size()>3) deleted.removeLast();
             if(!state.removedThreadIDs.contains(id))state.removedThreadIDs.add(id);
             Set<String> removed=new HashSet<>();removed.add(id);
             for(var note:state.comments)if(note.discussionID().equals(id))removed.add(note.id);
@@ -623,6 +642,53 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
             if(state.trash.stream().noneMatch(n->Objects.equals(n.id,lastDeletedID)))lastDeletedID=null;
             for(String noteID:removed){var marker=anchors.remove(noteID);if(marker!=null)marker.dispose();}
         }changed();
+    }
+    record DeletedEntry(String id, String location, String question) {}
+    private static DeletedDiscussion unpack(String payload) {
+        if(payload==null)return null;
+        return JSON.fromJson(new String(Base64.getDecoder().decode(payload),java.nio.charset.StandardCharsets.UTF_8),DeletedDiscussion.class);
+    }
+    private static DeletedEntry describe(DeletedDiscussion d) {
+        return new DeletedEntry(d.thread.id,d.thread.root.shortLocation(),d.thread.root.comment);
+    }
+    synchronized List<DeletedEntry> deletedThreads() {
+        return deleted.stream().map(Archived::entry).toList();
+    }
+    String restoreDiscussion(String id) {
+        synchronized(this) {
+            var record = deleted.stream().filter(item -> item.entry().id().equals(id)).findFirst().orElse(null);
+            if (record == null) return "Обсуждения больше нет в корзине.";
+            if (state.pending != null) return "Дождись подтверждения отправки.";
+            var d=unpack(record.payload());
+            if (state.threads.size() >= 100 || state.comments.size()+state.creationDrafts.size()+d.queued.size() > 100)
+                return "Освободи место в списке обсуждений или очереди.";
+            long bytes = java.util.stream.Stream.of(state.comments, state.creationDrafts, d.queued)
+                .flatMap(List::stream).mapToLong(n -> n.documentSnapshot.length()).sum();
+            if (bytes > 10000000) return "Снимки в очереди превысят 10 МБ.";
+            if (d.queued.stream().anyMatch(n -> state.comments.stream().anyMatch(q -> q.id.equals(n.id))))
+                return "Ответ с этим ID уже находится в очереди.";
+            state.removedThreadIDs.remove(id);
+            state.threads.add(d.thread);
+            state.comments.addAll(d.queued);
+            state.lastTransferred.addAll(d.transferred);
+            while(state.lastTransferred.size()>100) state.lastTransferred.removeFirst();
+            state.trash.addAll(d.trash);
+            while(state.trash.size()>3) state.trash.removeLast();
+            deleted.remove(record);
+        }
+        for(var entry:List.copyOf(locations.entrySet())) if(!entry.getKey().isDisposed())
+            restoreAnchors(entry.getKey().getDocument(),entry.getValue());
+        changed();
+        return null;
+    }
+    void detachThread(String id, java.awt.Component owner) {
+        windows.open(id, owner);
+        changed();
+    }
+    void pinThread(String id) {
+        windows.close(id);
+        var note=activateThread(id);
+        if(note!=null) navigate(note);
     }
     void saveThreadDraft(String id,String text){synchronized(this){if(text.length()>10000)return;for(var t:state.threads)if(t.id.equals(id))t.replyDraft=text;}}
     String queueReply(String id){
@@ -696,6 +762,7 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
     }
     private void changed() {
         if (project.isDisposed()) return;
+        windows.refresh();
         for (var session : List.copyOf(editors.values())) session.refresh();
         notifyListeners();
     }
@@ -708,6 +775,7 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
     private void error(String message) { Messages.showWarningDialog(project, message, "OpenCode Review"); }
     @Override public void dispose() {
         disposed=true;
+        windows.closeAll();
         synchronized (this) { anchors.values().forEach(ReviewAnchor::dispose); anchors.clear(); }
         locations.clear(); openInputs.clear(); autosaves.clear(); editors.clear(); listeners.clear();
     }
