@@ -178,7 +178,7 @@ final class ReviewEditorSession implements Disposable {
             });
             ranges.put(note.id, range); staleRanges.put(note.id, note.changed); notes.add(range);
             ReviewThread discussion=service.thread(note.id);
-            if(discussion!=null&&discussion.expanded&&editor instanceof EditorEx ex){
+            if(discussion!=null&&discussion.expanded&&!service.windows.contains(discussion.id)&&editor instanceof EditorEx ex){
                 var painted=inlineNotes.remove(note.id);if(painted!=null)painted.dispose();
                 var old=discussions.get(note.id);
                 if(old==null||!old.inlay.isValid()){

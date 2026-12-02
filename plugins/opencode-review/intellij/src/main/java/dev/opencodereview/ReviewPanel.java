@@ -79,7 +79,7 @@ final class ReviewPanel extends JPanel implements Disposable {
         unreadNotice.setHorizontalAlignment(SwingConstants.LEFT);unreadNotice.setForeground(ReviewUi.accent());
         unreadNotice.setToolTipText("Показать обсуждения с непрочитанными ответами");
         unreadNotice.addActionListener(e->{overviewUnread();});
-        ReviewUi.quiet(trash);trash.setToolTipText("Три последних удалённых комментария");trash.addActionListener(e->showTrash());
+        ReviewUi.quiet(trash);trash.setToolTipText("Удалённые комментарии и обсуждения");trash.addActionListener(e->showTrash());
         trash.setMargin(JBUI.insets(4,6));
         ReviewUi.quiet(undo);undo.setForeground(ReviewUi.accent());
         undoRow.add(new JLabel("Комментарий удалён"),BorderLayout.CENTER);undoRow.add(undo,BorderLayout.EAST);
@@ -98,6 +98,7 @@ final class ReviewPanel extends JPanel implements Disposable {
         cards.setLayout(new BoxLayout(cards,BoxLayout.Y_AXIS));cards.setBorder(JBUI.Borders.empty(0,0,0,12));
         JScrollPane scroll=new JScrollPane(cards);scroll.setBorder(JBUI.Borders.empty());scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);scroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS);scroll.getVerticalScrollBar().setUnitIncrement(16);
         overview=new ThreadOverview(id->WriteIntentReadAction.run(()->{
+            if(service.windows.focus(id))return;
             var note=service.activateThread(id);if(note!=null)service.navigate(note);
         }),(id,archived)->WriteIntentReadAction.run(()->service.setThreadArchived(id,archived)),this::threadChangesMenu);
         JPanel queuePage=new JPanel(new BorderLayout(0,JBUI.scale(8)));queuePage.add(top,BorderLayout.NORTH);queuePage.add(scroll,BorderLayout.CENTER);
@@ -114,7 +115,8 @@ final class ReviewPanel extends JPanel implements Disposable {
     }
     private void refresh() {
         if (disposed) return;
-        trash.setText("");trash.setToolTipText("Удалённые комментарии · "+service.trash().size()+" (хранятся 3 последних)");trash.getAccessibleContext().setAccessibleName("Корзина · "+service.trash().size());
+        String bin="Корзина: обсуждений — "+service.deletedThreads().size()+", комментариев — "+service.trash().size();
+        trash.setText("");trash.setToolTipText(bin);trash.getAccessibleContext().setAccessibleName(bin);
         undoRow.setVisible(service.lastDeletedID()!=null);
         undo.setEnabled(!busy&&service.pending()==null);
         List<ReviewComment> notes=service.snapshot();
@@ -200,7 +202,7 @@ final class ReviewPanel extends JPanel implements Disposable {
         JLabel subtitle=new JLabel("Хранятся 3 последних");subtitle.setForeground(ReviewUi.muted());list.add(subtitle);list.add(Box.createVerticalStrut(12));
         final com.intellij.openapi.ui.popup.JBPopup[] popup=new com.intellij.openapi.ui.popup.JBPopup[1];
         var removed=service.trash();
-        if(removed.isEmpty())list.add(new JLabel("Корзина пуста"));
+        if(removed.isEmpty())list.add(new JLabel("Нет удалённых комментариев"));
         for(var note:removed){
             JPanel row=new JPanel(new BorderLayout(0,8));row.setBorder(JBUI.Borders.empty(8,0));row.setAlignmentX(Component.LEFT_ALIGNMENT);
             String text=note.comment.length()>240?note.comment.substring(0,240)+"…":note.comment;
@@ -212,7 +214,22 @@ final class ReviewPanel extends JPanel implements Disposable {
             restore.addActionListener(e->{popup[0].cancel();restoreDeleted(note.id);});
             JPanel action=new JPanel(new FlowLayout(FlowLayout.RIGHT,0,0));action.add(restore);row.add(action,BorderLayout.SOUTH);list.add(row);list.add(new JSeparator());
         }
-        JLabel footer=new JLabel("Восстановление вернёт комментарий в список");footer.setForeground(ReviewUi.muted());list.add(Box.createVerticalStrut(8));list.add(footer);
+        list.add(new JSeparator());
+        list.add(new JLabel("Удалённые обсуждения · последние три"));
+        var threads=service.deletedThreads();
+        if(threads.isEmpty())list.add(new JLabel("Нет удалённых обсуждений"));
+        for(var thread:threads){
+            String question=thread.question().replace('\n',' ');
+            JButton action=new JButton("Восстановить: "+thread.location()+" · "+question.substring(0,Math.min(56,question.length())));
+            action.setEnabled(!busy&&service.pending()==null);
+            action.addActionListener(e->WriteIntentReadAction.run(()->{
+                popup[0].cancel();
+                String problem=service.restoreDiscussion(thread.id());
+                if(problem==null){tabs.select(1);}
+                else com.intellij.openapi.ui.Messages.showWarningDialog(project,problem,"OpenCode Review");
+            }));
+            list.add(action);
+        }
         popup[0]=com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createComponentPopupBuilder(list,null)
             .setRequestFocus(true).setCancelOnClickOutside(true).createPopup();
         popup[0].showUnderneathOf(trash);
@@ -221,10 +238,15 @@ final class ReviewPanel extends JPanel implements Disposable {
         var action=new com.intellij.openapi.actionSystem.AnAction("Показать изменения","Сравнить исходный снимок с текущим файлом",null){
             @Override public void actionPerformed(com.intellij.openapi.actionSystem.AnActionEvent e){WriteIntentReadAction.run(()->service.showThreadChanges(id));}
         };
+        var detach=new com.intellij.openapi.actionSystem.AnAction("Открыть в отдельном окне"){
+            @Override public void actionPerformed(com.intellij.openapi.actionSystem.AnActionEvent e){
+                WriteIntentReadAction.run(()->service.detachThread(id,overview));
+            }
+        };
         var delete=new com.intellij.openapi.actionSystem.AnAction("Удалить обсуждение…"){
             @Override public void actionPerformed(com.intellij.openapi.actionSystem.AnActionEvent e){service.confirmDeleteThread(id);}
         };
-        com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createActionGroupPopup(null,new com.intellij.openapi.actionSystem.DefaultActionGroup(action,delete),com.intellij.openapi.actionSystem.DataContext.EMPTY_CONTEXT,com.intellij.openapi.ui.popup.JBPopupFactory.ActionSelectionAid.SPEEDSEARCH,true).showInCenterOf(overview);
+        com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createActionGroupPopup(null,new com.intellij.openapi.actionSystem.DefaultActionGroup(action,detach,delete),com.intellij.openapi.actionSystem.DataContext.EMPTY_CONTEXT,com.intellij.openapi.ui.popup.JBPopupFactory.ActionSelectionAid.SPEEDSEARCH,true).showInCenterOf(overview);
     }
     static String sendLabel(long count){
         return count==0 ? "Отправить" : "↑ Отправить";

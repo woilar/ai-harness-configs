@@ -39,6 +39,13 @@ final class ThreadCard extends JPanel {
     private JComponent editorArea;
     private JPanel inlineSlot;
     private JLayeredPane expandedLayer;
+    private final JButton pin=new JButton("Открепить");
+    private boolean detached;
+    void asDetached(){
+        detached=true;history.setWide(true);pin.setText("Закрепить");
+        pin.setToolTipText("Вернуть обсуждение к исходному месту");
+        header.setEnabled(false);
+    }
     private int viewRevision;
     private final java.awt.event.ComponentAdapter expansionResize=new java.awt.event.ComponentAdapter(){
         @Override public void componentResized(java.awt.event.ComponentEvent e){layoutExpandedView();}
@@ -175,7 +182,11 @@ final class ThreadCard extends JPanel {
         expand.getAccessibleContext().setAccessibleName("Развернуть на область редактора");
         expand.addActionListener(e->toggleExpandedView());
         JPanel actions=new JPanel(new FlowLayout(FlowLayout.RIGHT,4,0));actions.setOpaque(false);
-        actions.add(expand);actions.add(delete);top.add(actions,BorderLayout.EAST);
+        ReviewUi.quiet(pin);pin.setToolTipText("Открыть обсуждение в отдельном окне");
+        pin.addActionListener(e->WriteIntentReadAction.run(()->{
+            if(detached)service.pinThread(id);else service.detachThread(id,this);
+        }));
+        actions.add(pin);actions.add(expand);actions.add(delete);top.add(actions,BorderLayout.EAST);
         add(top,BorderLayout.NORTH);
         log.setBorder(null);log.setOpaque(false);log.getViewport().setOpaque(false);log.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);log.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
         log.getVerticalScrollBar().setUnitIncrement(JBUI.scale(20));
@@ -259,7 +270,7 @@ final class ThreadCard extends JPanel {
         replyMeasurement.setTabSize(reply.getTabSize());replyMeasurement.setText(reply.getText());
         replyMeasurement.setSize(textWidth,Integer.MAX_VALUE);
         int height=replyMeasurement.getPreferredSize().height+border.top+border.bottom;
-        if(expandedLayer!=null){
+        if(expandedLayer!=null||detached){
             int cap=Math.max(JBUI.scale(48),getHeight()/3);
             replyScroll.setVerticalScrollBarPolicy(height>cap?ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED:ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER);
             height=Math.min(height,cap);
