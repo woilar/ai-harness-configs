@@ -42,8 +42,7 @@ final class ThreadOverview extends JPanel {
         rendered="";update(threads,selectedID);
     }
     static List<ReviewThread> visibleThreads(List<ReviewThread> current,Filter filter){
-        return current.stream().filter(t->switch(filter){case ACTIVE->!t.archived;case UNREAD->!t.archived&&t.hasUnreadAnswer();case COMPLETED->t.archived;})
-            .sorted(java.util.Comparator.comparing((ReviewThread t)->!t.hasUnreadAnswer())).toList();
+        return current.stream().filter(t->switch(filter){case ACTIVE->!t.archived;case UNREAD->!t.archived&&t.hasUnreadAnswer();case COMPLETED->t.archived;}).toList();
     }
     private static String preview(ReviewThread thread){
         if(thread.turns.isEmpty())return "";
@@ -62,13 +61,7 @@ final class ThreadOverview extends JPanel {
         if(!next.equals(rendered)){
             rendered=next;cards.removeAll();
             if(visible.isEmpty()){JLabel empty=new JLabel(switch(filter){case ACTIVE->"Нет активных обсуждений";case UNREAD->"Все ответы прочитаны";case COMPLETED->"Нет завершённых обсуждений";});empty.setBorder(JBUI.Borders.empty(12,4));cards.add(empty);}
-            Boolean lastUnread=null;
             for(var thread:visible){
-                if(filter==Filter.ACTIVE&&(lastUnread==null||lastUnread!=thread.hasUnreadAnswer())){
-                    lastUnread=thread.hasUnreadAnswer();
-                    JLabel heading=new JLabel(lastUnread?"Непрочитанные · "+newCount:"Прочитанные · "+(count-newCount));
-                    heading.setBorder(JBUI.Borders.empty(6,2));cards.add(heading);
-                }
                 cards.add(new SourceCard(thread));cards.add(Box.createVerticalStrut(JBUI.scale(8)));
             }
             cards.revalidate();
