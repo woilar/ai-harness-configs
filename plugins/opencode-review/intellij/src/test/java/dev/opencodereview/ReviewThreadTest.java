@@ -25,16 +25,16 @@ public final class ReviewThreadTest {
         check(s.snapshot().isEmpty(),"incoming answers never appear in outgoing queue");
         s.saveThreadDraft(note.id,"А десериализация?");check(s.queueReply(note.id)==null,"follow-up queues locally");
         var follow=s.snapshot().getFirst();check(follow.threadID.equals(note.id)&&!follow.id.equals(note.id),"follow-up has new turn ID in original thread");
-        check(follow.boundSessionID.isEmpty()&&follow.boundDirectory.isEmpty(),"new reply has no pinned recipient");
+        check(follow.boundSessionID.equals(transfer.sessionID)&&follow.boundDirectory.equals("/tmp"),"reply retains recipient");
         check(follow.comment.equals("А десериализация?")&&!follow.comment.contains("Ответ")&&follow.replyContext.contains("Ответ"),"queue shows only new message while prompt retains preceding context");
-        check(s.validateThreadBatch(s.snapshot(),"ses_other_123","/tmp")==null,"current chat can receive follow-up");
-        check(s.validateThreadBatch(s.snapshot(),transfer.sessionID,"/different")==null,"recipient location follows current terminal");
+        check(s.validateThreadBatch(s.snapshot(),"ses_other_123","/tmp")!=null,"other chat cannot receive follow-up");
+        check(s.validateThreadBatch(s.snapshot(),transfer.sessionID,"/different")!=null,"wrong directory rejected");
         check(s.validateThreadBatch(s.snapshot(),transfer.sessionID,"/tmp")==null,"original chat accepts reply");
         check(s.threads().getFirst().replyDraft.isEmpty(),"queued draft cleared");
         s.saveThreadDraft(note.id,"duplicate");check(s.queueReply(note.id)!=null&&s.snapshot().size()==1,"only one queued follow-up per thread");
         check(ReviewComment.formatBatch(s.snapshot()).contains("thread="+note.id+" turn="+follow.id),"batch carries stable addressing");
-        var restart=new ReviewService(project);restart.loadState(s.getState());check(restart.threads().getFirst().turns.getFirst().answer.equals("Ответ")&&restart.snapshot().getFirst().boundSessionID.isEmpty(),"restart retains replies without pinning queued recipient");
-        var next=new PendingTransfer();next.sessionID="ses_other_123";next.directory="/different";next.submit=true;next.comments.add(follow);
+        var restart=new ReviewService(project);restart.loadState(s.getState());check(restart.threads().getFirst().turns.getFirst().answer.equals("Ответ")&&restart.snapshot().getFirst().boundSessionID.equals(transfer.sessionID),"restart retains binding");
+        var next=new PendingTransfer();next.sessionID=transfer.sessionID;next.directory=transfer.directory;next.submit=true;next.comments.add(follow);
         restart.removeTransferred(next.comments);restart.acknowledgeThreads(next);
         check(restart.snapshot().isEmpty()&&restart.threads().getFirst().turns.size()==2,"sending new reply clears queue but keeps both thread turns");
         check(restart.threads().getFirst().turns.getLast().sessionID.equals(next.sessionID)&&restart.threads().getFirst().turns.getFirst().sessionID.equals(transfer.sessionID),"each turn keeps its own recipient");
@@ -43,6 +43,10 @@ public final class ReviewThreadTest {
         var nextReply=reply.deepCopy();nextReply.addProperty("sessionID",next.sessionID);nextReply.getAsJsonArray("turns").get(0).getAsJsonObject().addProperty("id",follow.id);restart.mergeThreads(List.of(nextReply));
         check(!restart.threads().getFirst().turns.getLast().answer.isEmpty()&&restart.snapshot().isEmpty(),"new-session reply updates thread and leaves queue empty");
         check(!BridgeClient.confirms(com.google.gson.JsonParser.parseString("{\"ok\":true,\"id\":\"\",\"hash\":\"\",\"instance\":\"\",\"sessionID\":\"ses_other_123\"}").getAsJsonObject(),next),"append acknowledgement is not submission acknowledgement");
+        check(restart.queueContinuation(note.id,"Следующий вопрос")==null,"continuation only queues a new root");
+        var fork=restart.snapshot().getFirst();
+        check(!fork.discussionID().equals(note.id)&&fork.replyContext.contains("Поздний ответ")&&fork.comment.equals("Следующий вопрос"),"local history travels with a fresh root");
+        check(restart.validateThreadBatch(List.of(fork),"ses_new_session","/tmp")==null&&restart.thread(note.id).sessionID.equals(transfer.sessionID),"new root is independent of the original session");
         try{
             var method=ThreadCard.class.getDeclaredMethod("markdown",String.class);method.setAccessible(true);
             String html=(String)method.invoke(null,"**Ответ**\n\n```java\nList<T> value;\n```\n<img src='https://example.invalid/track' onerror='alert(1)'>");

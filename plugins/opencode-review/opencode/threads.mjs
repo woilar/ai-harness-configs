@@ -15,6 +15,8 @@ export function createThreadStore(storage) {
       const seen=new Map();for(const turn of input.turns){const k=turn.threadID+'/'+turn.id;if(seen.has(k)&&seen.get(k)!==turn.text)throw new Error('Duplicate turn payload');seen.set(k,turn.text);}
       // Validate the whole batch before writes; never rebind a thread or overwrite a turn.
       for(const turn of input.turns){const old=await storage.get(key(turn.threadID));
+        // Older versions allowed mixed histories. Keep the last recipient for future turns.
+        if(old&&owner(old,old.turns.at(-1)??{})!==input.sessionID)throw new Error('Review thread is pinned to another session');
         if(old&&(old.turns.some(t=>t.id===turn.id&&(t.text!==turn.text||owner(old,t)!==input.sessionID))))throw new Error('Review thread belongs to another session or payload');
         if(old&&old.turns.length>=100&&!old.turns.some(t=>t.id===turn.id))throw new Error('Thread history limit reached');}
       for(const turn of input.turns){const thread=await storage.get(key(turn.threadID))??{id:turn.threadID,sessionID:input.sessionID,turns:[]};

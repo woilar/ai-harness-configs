@@ -4,7 +4,7 @@ import { createThreadStore } from './threads.mjs';
 export default Plugin.define({id:'opencode-review-bridge',async setup(ctx){
   const store=createThreadStore(ctx.storage);
   await ctx.rpc.register(ReviewRpc,{
-    ping:async()=>({version:'3.0.0'}),
+    ping:async()=>({version:'3.2.0'}),
     prepare:async input=>{await ctx.session.get({sessionID:input.sessionID});return store.prepare(input);},
     read:input=>store.read(input),
   });
