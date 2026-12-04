@@ -41,6 +41,7 @@ final class ReviewPanel extends JPanel implements Disposable {
                 if(problem==null)finishQueuedEdit(note.id);
                 return problem;
             }),()->finishQueuedEdit(note.id));
+        form.enableImages(service,note.id);
         form.setAlignmentX(Component.LEFT_ALIGNMENT);
         // Register first: another editor of this same queue item must keep ownership.
         if(!service.beginAutoEditing(note.id,form::focusInput,form::save))return;
@@ -139,7 +140,7 @@ final class ReviewPanel extends JPanel implements Disposable {
         if(pending&&!busy&&message.getText().isBlank())feedback("Отправка не подтверждена");
         send.setEnabled(!busy && (pending || selected>0&&!service.hasManualInput()));
         send.setToolTipText(pending?"Проверить прежнюю отправку без повторной отправки":service.hasManualInput()?"Заверши редактирование комментария":"Сразу отправить выбранные комментарии и текст терминала в текущую сессию OpenCode");
-        String next=new Gson().toJson(notes);
+        String next=new Gson().toJson(notes.stream().map(n->{var copy=new ReviewComment(n);copy.clipboardData="";return copy;}).toList());
         if (!next.equals(rendered)) {
             rendered=next;cards.removeAll();
             if(notes.isEmpty()) {
@@ -329,7 +330,7 @@ final class ReviewPanel extends JPanel implements Disposable {
             close.getAccessibleContext().setAccessibleName("Удалить "+note.shortLocation());
             close.addActionListener(e->WriteIntentReadAction.run(()->service.remove(Set.of(note.id))));add(close);
             image.setText(note.screenshotHash.isEmpty()?"+ фото":"Убрать фото");
-            image.setMargin(JBUI.emptyInsets());image.setToolTipText(note.screenshotHash.isEmpty()?"Прикрепить PNG или JPEG":note.screenshotPath);
+            image.setMargin(JBUI.emptyInsets());image.setToolTipText(note.screenshotHash.isEmpty()?"Прикрепить PNG или JPEG":note.screenshotPath.isEmpty()?"Изображение из буфера":note.screenshotPath);
             image.setEnabled(service.pending()==null);image.addActionListener(e->{
                 if(!note.screenshotHash.isEmpty()){String error=service.setScreenshot(note.id,"","");if(error!=null)feedback(error);return;}
                 var chooser=new JFileChooser();chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("PNG / JPEG","png","jpg","jpeg"));

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 /** Project-persisted discussion. Each outgoing turn retains its own recipient for addressed replies. */
 public final class ReviewThread {
     public String id="",sessionID="",directory="",title="",registryFile="",replyDraft="";
+    public String draftImage="",draftImageHash="";
     public ReviewComment root=new ReviewComment();
     public ArrayList<Turn> turns=new ArrayList<>();
     public boolean resolved,expanded,running,online;
@@ -21,7 +22,7 @@ public final class ReviewThread {
         Turn(Turn other){screenshot=other.screenshot;answerUtf8=other.answerUtf8;readAnswerHash=other.readAnswerHash;sessionID=other.sessionID;directory=other.directory;id=other.id;text=other.text;answer=other.answer;answerID=other.answerID;admitted=other.admitted;completed=other.completed;}
     }
     public ReviewThread(){}
-    ReviewThread(ReviewThread other){id=other.id;sessionID=other.sessionID;directory=other.directory;title=other.title;registryFile=other.registryFile;replyDraft=other.replyDraft;
+    ReviewThread(ReviewThread other){id=other.id;sessionID=other.sessionID;directory=other.directory;title=other.title;registryFile=other.registryFile;replyDraft=other.replyDraft;draftImage=other.draftImage;draftImageHash=other.draftImageHash;
         root=new ReviewComment(other.root);archived=other.archived;online=other.online;running=other.running;resolved=other.resolved;expanded=other.expanded;for(var turn:other.turns){var copy=new Turn(turn);if(copy.sessionID.isEmpty())copy.sessionID=other.sessionID;if(copy.directory.isEmpty())copy.directory=other.directory;turns.add(copy);}}
     boolean hasUnreadAnswer(){return turns.stream().anyMatch(t->!t.answer.isEmpty()&&t.readAnswerHash!=null&&!BridgeClient.hash(t.answer).equals(t.readAnswerHash));}
     String status(){if(resolved)return "Решено";if(turns.isEmpty())return "Черновик";var last=turns.getLast();return !last.answer.isEmpty()?"Есть ответ":last.admitted?(!online?"Нет связи с OpenCode":last.completed?"Ответ не привязан к треду":running?"Отвечает…":"Ожидает ответа"):"В черновике OpenCode";}

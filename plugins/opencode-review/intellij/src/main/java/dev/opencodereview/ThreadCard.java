@@ -221,6 +221,9 @@ final class ThreadCard extends JPanel {
             }
         });
         reply.addFocusListener(new java.awt.event.FocusAdapter(){@Override public void focusGained(java.awt.event.FocusEvent event){service.selectThread(id);}});
+        ImagePaste.install(reply,image->service.pasteScreenshot(id,true,image),message->{
+            error.setText(message);error.setVisible(true);updateSize();
+        });
         reply.getDocument().addDocumentListener(new DocumentListener(){private void save(){if(!updating)service.saveThreadDraft(id,reply.getText());updateSize();}
             public void insertUpdate(DocumentEvent e){save();}public void removeUpdate(DocumentEvent e){save();}public void changedUpdate(DocumentEvent e){save();}});
         JPanel bottom=new JPanel(new BorderLayout(0,4));bottom.setOpaque(false);

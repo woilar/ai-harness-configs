@@ -17,6 +17,7 @@ public final class ReviewComment {
     public String comment = "";
     /** UTF-8 Base64 only in persisted creation drafts; XMLB drops supplementary characters. */
     public String creationTextUtf8 = "";
+    public String clipboardData="";
     public String screenshotPath="", screenshotHash="";
     public String replyContext = "";
     public String threadID = "", boundSessionID = "", boundDirectory = "";
@@ -30,7 +31,7 @@ public final class ReviewComment {
     public ReviewComment() {}
 
     public ReviewComment(ReviewComment other) {
-        screenshotPath=other.screenshotPath;screenshotHash=other.screenshotHash;replyContext=other.replyContext;threadID=other.threadID;boundSessionID=other.boundSessionID;boundDirectory=other.boundDirectory;
+        clipboardData=other.clipboardData;screenshotPath=other.screenshotPath;screenshotHash=other.screenshotHash;replyContext=other.replyContext;threadID=other.threadID;boundSessionID=other.boundSessionID;boundDirectory=other.boundDirectory;
         creationTextUtf8 = other.creationTextUtf8;
         id = other.id; filePath = other.filePath; code = other.code; comment = other.comment;
         startLine = other.startLine; endLine = other.endLine;

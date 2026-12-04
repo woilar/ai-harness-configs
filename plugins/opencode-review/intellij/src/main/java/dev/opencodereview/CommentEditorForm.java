@@ -208,6 +208,11 @@ final class CommentEditorForm extends JPanel {
         return finished;
     }
     void focusInput() { SwingUtilities.invokeLater(() -> { com.intellij.openapi.wm.IdeFocusManager.getGlobalInstance().requestFocus(input, true); input.setCaretPosition(input.getText().length()); }); }
+    void enableImages(ReviewService service,String id){
+        ImagePaste.install(input,image->service.pasteScreenshot(id,false,image),message->{
+            error.setText(message);error.setVisible(true);updateSize();
+        });
+    }
     JTextArea input() { return input; }
     /** Tiny inlay controls cannot use the LAF text layout: native button insets
      * can consume the entire 26px surface. Paint vector glyphs in the full bounds

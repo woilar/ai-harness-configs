@@ -31,7 +31,7 @@ final class BridgeClient {
         body.addProperty("sessionID", pending.sessionID); body.addProperty("hash", pending.hash); body.addProperty("text", pending.text);
         JsonArray turns=new JsonArray();for(var note:pending.comments){JsonObject turn=new JsonObject();turn.addProperty("threadID",note.discussionID());turn.addProperty("id",note.id);turn.addProperty("text",note.comment);turns.add(turn);}body.add("turns",turns);
         JsonArray images=new JsonArray();for(var note:pending.comments)if(!note.screenshotHash.isEmpty()){
-            byte[] bytes;try{bytes=screenshot(Path.of(note.screenshotPath));}catch(java.io.IOException error){throw new Rejected("Не удалось прочитать скриншот. Выбери его заново.");}
+            byte[] bytes;try{bytes=note.clipboardData.isEmpty()?screenshot(Path.of(note.screenshotPath)):java.util.Base64.getDecoder().decode(note.clipboardData);}catch(java.io.IOException|IllegalArgumentException error){throw new Rejected("Не удалось прочитать скриншот. Выбери его заново.");}
             if(!imageHash(bytes).equals(note.screenshotHash))throw new Rejected("Скриншот изменился. Прикрепи его заново.");
             var image=new JsonObject();image.addProperty("threadID",note.discussionID());image.addProperty("turnID",note.id);
             image.addProperty("sha",note.screenshotHash);image.addProperty("data",java.util.Base64.getEncoder().encodeToString(bytes));images.add(image);

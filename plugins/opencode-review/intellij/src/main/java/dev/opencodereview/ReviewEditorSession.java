@@ -286,6 +286,7 @@ final class ReviewEditorSession implements Disposable {
                 return error;
             });
         }, () -> WriteIntentReadAction.run(() -> finishInlineEdit(note.id)));
+        form.enableImages(service,note.id);
         form.setEditorWidth(composerWidth(), () -> {});
         if (!service.beginAutoEditing(note.id, form::focusInput, form::save)) return;
         EditorDraft draft = new EditorDraft(form);
