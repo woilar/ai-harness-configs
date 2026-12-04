@@ -16,9 +16,9 @@ public final class ReviewThread {
         public String id="",text="",answer="",answerID="",sessionID="",directory="";
         public String answerUtf8="";
         public String readAnswerHash;
-        public boolean admitted,completed;
+        public boolean admitted,completed,screenshot;
         public Turn(){}
-        Turn(Turn other){answerUtf8=other.answerUtf8;readAnswerHash=other.readAnswerHash;sessionID=other.sessionID;directory=other.directory;id=other.id;text=other.text;answer=other.answer;answerID=other.answerID;admitted=other.admitted;completed=other.completed;}
+        Turn(Turn other){screenshot=other.screenshot;answerUtf8=other.answerUtf8;readAnswerHash=other.readAnswerHash;sessionID=other.sessionID;directory=other.directory;id=other.id;text=other.text;answer=other.answer;answerID=other.answerID;admitted=other.admitted;completed=other.completed;}
     }
     public ReviewThread(){}
     ReviewThread(ReviewThread other){id=other.id;sessionID=other.sessionID;directory=other.directory;title=other.title;registryFile=other.registryFile;replyDraft=other.replyDraft;

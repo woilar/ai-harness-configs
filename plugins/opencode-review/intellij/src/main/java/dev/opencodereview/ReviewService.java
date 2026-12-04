@@ -463,6 +463,14 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
         }
         changed();
     }
+    String setScreenshot(String id,String path,String hash){
+        synchronized(this){
+            if(state.pending!=null)return "Дождись подтверждения отправки.";
+            var note=state.comments.stream().filter(n->n.id.equals(id)).findFirst().orElse(null);
+            if(note==null)return "Сообщение уже не в очереди.";
+            note.screenshotPath=path;note.screenshotHash=hash;
+        }changed();return null;
+    }
     String updateComment(String id, String text) {
         String invalid = CommentEditorForm.validation(text);
         if (invalid != null) return invalid;
@@ -699,7 +707,7 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
             if(state.comments.stream().anyMatch(n->n.threadID.equals(id)))return "Ответ уже добавлен в комментарии. Измени его в панели Review.";
             if (java.util.stream.Stream.concat(state.comments.stream(), state.creationDrafts.stream()).mapToLong(n -> n.documentSnapshot.length()).sum() + t.root.documentSnapshot.length() > 10000000)
                 return "Комментарии и снимки кода превысили 10 МБ.";
-            var n=new ReviewComment(t.root);n.id=UUID.randomUUID().toString();n.threadID=t.id;n.boundSessionID=t.sessionID;n.boundDirectory=t.directory;
+            var n=new ReviewComment(t.root);n.id=UUID.randomUUID().toString();n.screenshotPath="";n.screenshotHash="";n.threadID=t.id;n.boundSessionID=t.sessionID;n.boundDirectory=t.directory;
             n.replyContext="";if(!t.turns.isEmpty()){var last=t.turns.getLast();n.replyContext="Вы: "+last.text+"\nOpenCode: "+last.answer;if(n.replyContext.length()>12000)n.replyContext=n.replyContext.substring(0,12000)+"…";}
             n.comment=t.replyDraft.strip();n.included=true;state.comments.add(n);t.replyDraft="";t.resolved=false;t.archived=false;
         }changed();return null;
@@ -719,7 +727,7 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
                     .mapToLong(n->n.documentSnapshot.length()).sum()+source.root.documentSnapshot.length()>10000000))
                 return "Недостаточно места в очереди для нового треда.";
             var note=new ReviewComment(source.root);note.id=UUID.randomUUID().toString();
-            note.threadID="";note.boundSessionID="";note.boundDirectory="";note.included=true;note.comment=text;
+            note.screenshotPath="";note.screenshotHash="";note.threadID="";note.boundSessionID="";note.boundDirectory="";note.included=true;note.comment=text;
             StringBuilder history=new StringBuilder(source.root.replyContext);
             for(var turn:source.turns){
                 history.append("\nВы: ").append(turn.text);
@@ -752,7 +760,7 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
             if(t==null){t=new ReviewThread();t.id=note.discussionID();t.root=new ReviewComment(note);t.root.id=t.id;
                 t.sessionID=transfer.sessionID;t.directory=transfer.directory;t.title=transfer.title;state.threads.add(t);}
             t.sessionID=transfer.sessionID;t.directory=transfer.directory;t.title=transfer.title;t.registryFile=transfer.registryFile;
-            if(t.turns.stream().noneMatch(x->x.id.equals(note.id))){var turn=new ReviewThread.Turn();turn.id=note.id;turn.text=note.comment;turn.sessionID=transfer.sessionID;turn.directory=transfer.directory;turn.admitted=transfer.submit;t.turns.add(turn);}
+            if(t.turns.stream().noneMatch(x->x.id.equals(note.id))){var turn=new ReviewThread.Turn();turn.id=note.id;turn.text=note.comment;turn.screenshot=!note.screenshotHash.isEmpty();turn.sessionID=transfer.sessionID;turn.directory=transfer.directory;turn.admitted=transfer.submit;t.turns.add(turn);}
             t.resolved=false;t.archived=false;
         }}
         for(var entry:List.copyOf(locations.entrySet()))if(!entry.getKey().isDisposed())restoreAnchors(entry.getKey().getDocument(),entry.getValue());

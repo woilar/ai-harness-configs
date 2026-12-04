@@ -163,7 +163,7 @@ final class ReviewPanel extends JPanel implements Disposable {
                 }cards.add(Box.createVerticalStrut(JBUI.scale(8)));}
             cards.revalidate();cards.repaint();
         }
-        for(Component component:cards.getComponents())if(component instanceof Card card){card.include.setEnabled(!busy&&!pending);card.close.setEnabled(!busy&&!pending);}
+        for(Component component:cards.getComponents())if(component instanceof Card card){card.include.setEnabled(!busy&&!pending);card.close.setEnabled(!busy&&!pending);card.image.setEnabled(!busy&&!pending);}
         var threads=service.threads();overview.update(threads,service.selectedThreadID());
         long active=ReviewThread.activeCount(threads),unread=ReviewThread.unreadCount(threads);
         tabs.setTitleAt(1,"Обсуждения · "+active);tabs.setUnreadAt(1,unread);
@@ -266,6 +266,9 @@ final class ReviewPanel extends JPanel implements Disposable {
             if(!state.has("send")||!state.get("send").getAsBoolean()||!state.has("threads")||!state.get("threads").getAsBoolean()){
                 feedback("Обнови мост и серверный плагин OpenCode, затем перезапусти OpenCode.");return;
             }
+            long images=batch.comments().stream().filter(n->!n.screenshotHash.isEmpty()).count();
+            if(images>4){feedback("За раз можно отправить до четырёх скриншотов.");return;}
+            if(images>0&&(!state.has("screenshots")||!state.get("screenshots").getAsBoolean())){feedback("Обнови мост OpenCode для отправки изображений.");return;}
             String binding=service.validateThreadBatch(batch.comments(),BridgeClient.string(state,"sessionID"),BridgeClient.string(state,"directory"));
             if(binding!=null){feedback(binding);return;}
             if(!batch.matches(service.snapshot())||service.pending()!=null){feedback("Список комментариев изменился. Повтори отправку.");return;}
@@ -312,6 +315,7 @@ final class ReviewPanel extends JPanel implements Disposable {
     private final class Card extends JPanel implements Scrollable {
         private final ReviewComment note;
         private final JButton close=ReviewUi.deleteButton();
+        private final JButton image=new JButton();
         private final int ordinal;
         private final CommentContext.Preview context;
         private final JCheckBox include=new JCheckBox();
@@ -324,6 +328,19 @@ final class ReviewPanel extends JPanel implements Disposable {
             close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));close.setToolTipText("Удалить комментарий");
             close.getAccessibleContext().setAccessibleName("Удалить "+note.shortLocation());
             close.addActionListener(e->WriteIntentReadAction.run(()->service.remove(Set.of(note.id))));add(close);
+            image.setText(note.screenshotHash.isEmpty()?"+ фото":"Убрать фото");
+            image.setMargin(JBUI.emptyInsets());image.setToolTipText(note.screenshotHash.isEmpty()?"Прикрепить PNG или JPEG":note.screenshotPath);
+            image.setEnabled(service.pending()==null);image.addActionListener(e->{
+                if(!note.screenshotHash.isEmpty()){String error=service.setScreenshot(note.id,"","");if(error!=null)feedback(error);return;}
+                var chooser=new JFileChooser();chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("PNG / JPEG","png","jpg","jpeg"));
+                if(chooser.showOpenDialog(ReviewPanel.this)!=JFileChooser.APPROVE_OPTION)return;
+                var path=chooser.getSelectedFile().toPath();busy=true;refresh();
+                ApplicationManager.getApplication().executeOnPooledThread(()->{
+                    try{var hash=BridgeClient.imageHash(BridgeClient.screenshot(path));SwingUtilities.invokeLater(()->{
+                        if(disposed)return;busy=false;refresh();String error=service.setScreenshot(note.id,path.toString(),hash);if(error!=null)feedback(error);
+                    });}catch(Exception ex){SwingUtilities.invokeLater(()->{if(!disposed){busy=false;refresh();feedback("Не удалось прикрепить скриншот: "+ex.getMessage());}});}
+                });
+            });add(image);
             setAlignmentX(Component.LEFT_ALIGNMENT);
             setToolTipText(note.location()+" — клик: перейти; двойной клик: редактировать"+(note.changed?". Код изменился: проверь сохранённый фрагмент.":""));
             getAccessibleContext().setAccessibleName(note.shortLocation()+" · "+context.symbol()+" · "+String.join(" ",context.lines())+": "+note.comment);
@@ -350,14 +367,14 @@ final class ReviewPanel extends JPanel implements Disposable {
         private int contextHeight(){return (context.symbol().isEmpty()?0:getFontMetrics(CommentCardPainter.font()).getHeight()+JBUI.scale(5))+getFontMetrics(CommentCardPainter.font()).getHeight()*context.lines().size()+JBUI.scale(18);}
         @Override public Dimension getPreferredSize(){int w=getParent()==null?300:Math.max(1,getParent().getWidth()-getParent().getInsets().left-getParent().getInsets().right);return new Dimension(w,JBUI.scale(44)+contextHeight()+bodyHeight(w));}
         @Override public Dimension getMaximumSize(){return new Dimension(Integer.MAX_VALUE,getPreferredSize().height);}
-        @Override public void doLayout(){include.setBounds(JBUI.scale(6),JBUI.scale(4),JBUI.scale(24),JBUI.scale(24));close.setBounds(getWidth()-JBUI.scale(34),JBUI.scale(2),JBUI.scale(28),JBUI.scale(28));}
+        @Override public void doLayout(){include.setBounds(JBUI.scale(6),JBUI.scale(4),JBUI.scale(24),JBUI.scale(24));image.setBounds(getWidth()-JBUI.scale(117),JBUI.scale(4),JBUI.scale(79),JBUI.scale(24));close.setBounds(getWidth()-JBUI.scale(34),JBUI.scale(2),JBUI.scale(28),JBUI.scale(28));}
         @Override protected void paintComponent(Graphics graphics){
             super.paintComponent(graphics);Graphics2D g=(Graphics2D)graphics.create();try{
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 int w=getWidth(),h=getHeight(),pad=JBUI.scale(12);g.setColor(ReviewUi.surface());g.fillRoundRect(0,0,w-1,h-1,ReviewUi.arc(),ReviewUi.arc());
                 g.setColor(note.id.equals(selectedID)||hasFocus()?new com.intellij.ui.JBColor(0x3574CF,0x599DF6):com.intellij.ui.JBColor.border());g.drawRoundRect(0,0,w-1,h-1,ReviewUi.arc(),ReviewUi.arc());
                 g.setFont(CommentCardPainter.font());g.setColor(ReviewUi.muted());String title=note.shortLocation();String prefix=note.sideLabel()+" · ";if("WORKTREE".equals(note.side))title=note.shortLocation().substring(prefix.length());
-                g.drawString(ThreadOverview.elide(g.getFontMetrics(),title,w-JBUI.scale(74)),JBUI.scale(34),JBUI.scale(8)+g.getFontMetrics().getAscent());
+                g.drawString(ThreadOverview.elide(g.getFontMetrics(),title,w-JBUI.scale(158)),JBUI.scale(34),JBUI.scale(8)+g.getFontMetrics().getAscent());
                 int top=JBUI.scale(32);
                 if(!context.symbol().isEmpty()){
                     g.setFont(CommentCardPainter.font().deriveFont(Font.BOLD));g.setColor(com.intellij.ui.JBColor.foreground());
