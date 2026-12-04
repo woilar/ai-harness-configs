@@ -36,7 +36,7 @@ export default Plugin.define({
         const url = new URL(request.url);
         try {
           if (request.method === 'GET' && url.pathname === '/status') {
-            let threads=false;try{const version=await context.client.rpc(ReviewRpc).ping({});threads=version.version==='3.0.0';}catch{}
+            let threads=false;try{const version=await context.client.rpc(ReviewRpc).ping({});threads=version.version==='3.2.0';}catch{}
             const status=bridge.status();
             return Response.json({...status,threads,ready:status.ready&&threads,
               error:!threads?'Серверный плагин Review не отвечает. Перезапусти OpenCode.':status.error});

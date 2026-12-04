@@ -186,7 +186,18 @@ final class ThreadCard extends JPanel {
         pin.addActionListener(e->WriteIntentReadAction.run(()->{
             if(detached)service.pinThread(id);else service.detachThread(id,this);
         }));
-        actions.add(pin);actions.add(expand);actions.add(delete);top.add(actions,BorderLayout.EAST);
+        JButton fork=new JButton("Новый тред из этого");ReviewUi.quiet(fork);
+        fork.setToolTipText("Подготовить продолжение из сохранённой в IDEA переписки");
+        fork.addActionListener(e->{
+            if(JOptionPane.showConfirmDialog(this,"Создать продолжение в очереди? При отправке оно привяжется к выбранной сессии OpenCode. Старая переписка останется на месте.",
+                "Новый тред",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+            WriteIntentReadAction.run(()->{
+                String problem=service.queueContinuation(id,reply.getText());
+                error.setText(problem==null?"Продолжение в очереди. Перед отправкой выбери нужный диалог.":problem);
+                error.setVisible(true);updateSize();
+            });
+        });
+        actions.add(fork);actions.add(pin);actions.add(expand);actions.add(delete);top.add(actions,BorderLayout.EAST);
         add(top,BorderLayout.NORTH);
         log.setBorder(null);log.setOpaque(false);log.getViewport().setOpaque(false);log.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);log.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
         log.getVerticalScrollBar().setUnitIncrement(JBUI.scale(20));
@@ -218,7 +229,7 @@ final class ThreadCard extends JPanel {
         replyScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER);
         composer.add(replyScroll,BorderLayout.CENTER);
         queueSlot.setOpaque(false);queueSlot.add(queue,BorderLayout.SOUTH);
-        queue.setToolTipText("Enter — добавить ответ в комментарии; Shift+Enter — новая строка. Отправка — в текущую сессию последнего активного терминала.");
+        queue.setToolTipText("Enter — добавить ответ в комментарии; Shift+Enter — новая строка. Для отправки открой диалог OpenCode, к которому привязан тред.");
         queue.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));queue.setMargin(JBUI.insets(4,8));
         Runnable queueReply=()->WriteIntentReadAction.run(()->{String problem=queueVisibleReply();error.setText(problem==null?"Ответ добавлен в комментарии.":problem);error.setVisible(true);error.setToolTipText(error.getText());updateSize();});
         queue.addActionListener(e->queueReply.run());

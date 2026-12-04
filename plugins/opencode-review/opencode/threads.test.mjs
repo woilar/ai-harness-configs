@@ -13,28 +13,19 @@ test('parallel threads and follow-ups retain their own answers',async()=>{const 
 test('malformed refs, oversized payloads and ID reuse fail closed',async()=>{const f=fixture();await assert.rejects(f.store.prepare({sessionID,turns:[{...f.turn,text:'x'.repeat(20001)}]}));await f.store.prepare({sessionID,turns:[f.turn]});await assert.rejects(f.store.prepare({sessionID,turns:[{...f.turn,text:'changed'}]}));await assert.rejects(f.store.reply({threadID:'../bad',turnID:f.turn.id,text:'bad'},sessionID,'call'));await assert.rejects(f.store.read({threads:[{id:'bad',sessionID}]}));});
 test('conflicting turn IDs in one batch are rejected before any write',async()=>{const f=fixture();await assert.rejects(f.store.prepare({sessionID,turns:[f.turn,{...f.turn,text:'different'}]}));assert.deepEqual(await f.read(),{threads:[]});});
 
-test('one thread can continue in current session while late old reply stays addressed',async()=>{
- const f=fixture();await f.store.prepare({sessionID,turns:[f.turn]});await f.store.admit(sessionID,marker(f.turn));
- const next={...f.turn,id:randomUUID(),text:'Продолжи здесь'};await f.store.prepare({sessionID:other,turns:[next]});
- await f.store.admit(other,marker(next));await f.store.reply({threadID:next.threadID,turnID:next.id,text:'Ответ нового чата'},other,'new');
- await f.store.reply({threadID:f.turn.threadID,turnID:f.turn.id,text:'Поздний ответ'},sessionID,'old');
- assert.equal((await f.read()).threads[0].turns[0].answer,'Поздний ответ');
- const second=(await f.store.read({threads:[{id:f.turn.threadID,sessionID:other}]})).threads[0];assert.equal(second.turns.length,1);assert.equal(second.turns[0].answer,'Ответ нового чата');
- await assert.rejects(f.store.reply({threadID:next.threadID,turnID:next.id,text:'Wrong'},sessionID,'bad'));
-});
-test('legacy stored turns retain original ownership when new session continues thread',async()=>{
- const f=fixture();await f.storage.set('thread/'+f.turn.threadID,{id:f.turn.threadID,sessionID,turns:[{id:f.turn.id,text:f.turn.text,admitted:true}]});
- await f.store.prepare({sessionID:other,turns:[{...f.turn,id:randomUUID()}]});await f.store.reply({threadID:f.turn.threadID,turnID:f.turn.id,text:'Legacy reply'},sessionID,'legacy');
- assert.equal((await f.read()).threads[0].turns[0].answer,'Legacy reply');
-});
-
-test('fresh delivery identity recovers prepared turn conflict without rebinding history',async()=>{
+test('foreign follow-up rejects the entire batch; an explicit new thread can continue independently',async()=>{
  const f=fixture();await f.store.prepare({sessionID,turns:[f.turn]});
- await assert.rejects(f.store.prepare({sessionID:other,turns:[{...f.turn,text:'edited'}]}));
- const fresh={...f.turn,id:randomUUID(),text:'edited'};
- await f.store.prepare({sessionID:other,turns:[fresh]});await f.store.admit(other,marker(fresh));
- await f.store.reply({threadID:fresh.threadID,turnID:fresh.id,text:'delivered'},other,'fresh');
- const result=await f.store.read({threads:[{id:fresh.threadID,sessionID:other}]});
- assert.equal(result.threads[0].turns[0].answer,'delivered');
- assert.equal((await f.read()).threads[0].turns[0].admitted,false);
+ const next={...f.turn,id:randomUUID()},fork={...next,threadID:randomUUID()};
+ await assert.rejects(f.store.prepare({sessionID:other,turns:[fork,next]}),/pinned/);
+ assert.deepEqual(await f.store.read({threads:[{id:fork.threadID,sessionID:other}]}),{threads:[]});
+ await f.store.prepare({sessionID:other,turns:[fork]});await f.store.admit(other,marker(fork));
+ await f.store.reply({threadID:fork.threadID,turnID:fork.id,text:'continued'},other,'new');
+ assert.equal((await f.read()).threads[0].turns.length,1);
+});
+test('mixed legacy history pins future turns to the last recipient without losing late replies',async()=>{
+ const f=fixture();await f.storage.set('thread/'+f.turn.threadID,{id:f.turn.threadID,sessionID,turns:[
+ {id:f.turn.id,text:f.turn.text,admitted:true},{id:randomUUID(),text:'later',sessionID:other}]});
+ const next={...f.turn,id:randomUUID()};await assert.rejects(f.store.prepare({sessionID,turns:[next]}),/pinned/);
+ await f.store.prepare({sessionID:other,turns:[next]});await f.store.reply({threadID:f.turn.threadID,turnID:f.turn.id,text:'late'},sessionID,'old');
+ assert.equal((await f.read()).threads[0].turns[0].answer,'late');
 });

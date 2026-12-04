@@ -699,13 +699,47 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
             if(state.comments.stream().anyMatch(n->n.threadID.equals(id)))return "Ответ уже добавлен в комментарии. Измени его в панели Review.";
             if (java.util.stream.Stream.concat(state.comments.stream(), state.creationDrafts.stream()).mapToLong(n -> n.documentSnapshot.length()).sum() + t.root.documentSnapshot.length() > 10000000)
                 return "Комментарии и снимки кода превысили 10 МБ.";
-            var n=new ReviewComment(t.root);n.id=UUID.randomUUID().toString();n.threadID=t.id;n.boundSessionID="";n.boundDirectory="";
+            var n=new ReviewComment(t.root);n.id=UUID.randomUUID().toString();n.threadID=t.id;n.boundSessionID=t.sessionID;n.boundDirectory=t.directory;
             n.replyContext="";if(!t.turns.isEmpty()){var last=t.turns.getLast();n.replyContext="Вы: "+last.text+"\nOpenCode: "+last.answer;if(n.replyContext.length()>12000)n.replyContext=n.replyContext.substring(0,12000)+"…";}
             n.comment=t.replyDraft.strip();n.included=true;state.comments.add(n);t.replyDraft="";t.resolved=false;t.archived=false;
         }changed();return null;
     }
+    /** Create an independent root. Never change the original thread or send from this action. */
+    String queueContinuation(String id,String question){
+        synchronized(this){
+            if(state.pending!=null)return "Сначала проверь результат незавершённой отправки.";
+            var source=thread(id);if(source==null)return "Исходный тред не найден.";
+            var queued=state.comments.stream().filter(n->n.discussionID().equals(id)).findFirst().orElse(null);
+            if(queued!=null&&!question.isBlank()&&!question.strip().equals(queued.comment))
+                return "В очереди уже другой ответ. Сначала отредактируй или убери его.";
+            String text=question.isBlank()?(queued==null?"Продолжим это обсуждение.":queued.comment):question.strip();
+            String error=CommentEditorForm.validation(text);if(error!=null)return error;
+            if(queued==null&&(state.comments.size()+state.creationDrafts.size()>=100||
+                java.util.stream.Stream.concat(state.comments.stream(),state.creationDrafts.stream())
+                    .mapToLong(n->n.documentSnapshot.length()).sum()+source.root.documentSnapshot.length()>10000000))
+                return "Недостаточно места в очереди для нового треда.";
+            var note=new ReviewComment(source.root);note.id=UUID.randomUUID().toString();
+            note.threadID="";note.boundSessionID="";note.boundDirectory="";note.included=true;note.comment=text;
+            StringBuilder history=new StringBuilder(source.root.replyContext);
+            for(var turn:source.turns){
+                history.append("\nВы: ").append(turn.text);
+                if(!turn.answer.isEmpty())history.append("\nOpenCode: ").append(turn.answer);
+            }
+            note.replyContext=history.length()>12000?"[Начало опущено]\n"+history.substring(history.length()-12000):history.toString();
+            if(queued!=null)state.comments.remove(queued);
+            state.comments.add(note);
+        }changed();return null;
+    }
     String validateThreadBatch(List<ReviewComment> notes,String sessionID,String directory){
         synchronized(this){if(notes.stream().anyMatch(n->state.removedThreadIDs.contains(n.discussionID())))return "Обсуждение уже завершено и удалено.";}
+        for(var note:notes){
+            var owner=thread(note.discussionID());
+            String bound=owner==null?note.boundSessionID:owner.sessionID;
+            String dir=owner==null?note.boundDirectory:owner.directory;
+            if(bound!=null&&!bound.isEmpty()&&(!bound.equals(sessionID)||!Objects.equals(dir,directory)))
+                return "Тред привязан к диалогу "+(owner==null?bound:owner.title+" ("+bound+")")+
+                    ". Переключись на него или выбери «Новый тред из этого». Очередь сохранена.";
+        }
         long newThreads=notes.stream().filter(n->thread(n.discussionID())==null).map(ReviewComment::discussionID).distinct().count();
         if(threads().size()+newThreads>100)return "Достигнут лимит 100 обсуждений проекта.";
         return null;
