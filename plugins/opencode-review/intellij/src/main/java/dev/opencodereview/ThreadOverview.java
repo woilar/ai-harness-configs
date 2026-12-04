@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 /** Source previews only. The editable conversation stays in the editor. */
 final class ThreadOverview extends JPanel {
     private final JPanel cards=new JPanel();
-    private boolean completionEnabled=true;
+    private boolean completionEnabled=true,archiveClearEnabled=true;
+    private final JButton clearArchive=new JButton("Очистить архив");
     enum Filter { ACTIVE, UNREAD, COMPLETED }
     private Filter filter=Filter.ACTIVE;
     private final JToggleButton active=new JToggleButton(),unread=new JToggleButton(),completed=new JToggleButton("Завершённые");
@@ -33,8 +34,15 @@ final class ThreadOverview extends JPanel {
             button.setMargin(JBUI.insets(4,2));button.addActionListener(e->setFilter(value));
         }
         active.setSelected(true);add(filters,BorderLayout.NORTH);
+        JPanel archiveActions=new JPanel(new FlowLayout(FlowLayout.RIGHT,0,0));
+        archiveActions.add(clearArchive);archiveActions.setVisible(false);add(archiveActions,BorderLayout.SOUTH);
         JScrollPane scroll=new JScrollPane(cards);scroll.setBorder(JBUI.Borders.empty());scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);scroll.getVerticalScrollBar().setUnitIncrement(JBUI.scale(20));add(scroll,BorderLayout.CENTER);
 
+    }
+    void onClearArchive(Runnable action){clearArchive.addActionListener(e->action.run());}
+    void setArchiveClearEnabled(boolean enabled){
+        archiveClearEnabled=enabled;
+        clearArchive.setEnabled(enabled&&threads.stream().anyMatch(t->t.archived));
     }
     void showUnread(){setFilter(Filter.UNREAD);}
     void setFilter(Filter value){
@@ -56,6 +64,8 @@ final class ThreadOverview extends JPanel {
         unread.setToolTipText("Обсуждения с непрочитанными ответами: "+newCount);
         completed.setToolTipText("Завершённые обсуждения: "+(current.size()-count));
         var visible=visibleThreads(current,filter);
+        clearArchive.getParent().setVisible(filter==Filter.COMPLETED);
+        setArchiveClearEnabled(archiveClearEnabled);
         // Draft typing does not rebuild navigation controls.
         String next=filter.name()+new Gson().toJson(visible.stream().map(t->new Object[]{t.id,t.root.filePath,t.root.side,t.root.revisionLabel,t.root.startLine,t.root.endLine,t.root.changed,t.root.comment,t.root.code.lines().limit(3).toList(),t.status(),t.hasUnreadAnswer(),t.archived,preview(t)}).toList());
         if(!next.equals(rendered)){

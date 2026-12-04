@@ -2,6 +2,7 @@ package dev.opencodereview;
 
 import com.google.gson.*;
 import java.util.List;
+import java.util.Set;
 
 /** Completion must preserve history and drafts across project-state save/load. */
 public final class ThreadArchiveTest {
@@ -36,6 +37,25 @@ public final class ThreadArchiveTest {
         check(!restart.thread(t.id).archived&&restart.thread(t.id).hasUnreadAnswer(),"explicit restore retains read state");
         restart.markAnswerRead(t.id,"Новый ответ");check(ReviewThread.activeCount(restart.threads())==1&&ReviewThread.unreadCount(restart.threads())==0,"reading clears badge without completing discussion");
         restart.setThreadArchived("missing",true);check(restart.threads().size()==1,"stale completion target cannot affect another thread");
+        restart.setThreadArchived(t.id,true);
+        restart.clearArchive(Set.of(t.id));
+        check(restart.thread(t.id)!=null,"pending transfer blocks archive cleanup");
+        restart.setPending(null);
+        var full=new ReviewService.QueueState();
+        for(int i=0;i<100;i++){
+            var item=new ReviewThread(t);item.id="item-"+i;item.archived=i<2;full.threads.add(item);
+        }
+        queued.threadID="item-0";full.comments.add(queued);
+        var fresh=ReviewComment.capture("/tmp/New.java","class New {}",0,1);
+        restart.loadState(full);
+        check(restart.validateThreadBatch(List.of(fresh),"session","/tmp")!=null,"archive fills thread quota");
+        restart.setThreadArchived("item-1",false);
+        restart.setThreadArchived("item-2",true);
+        restart.clearArchive(Set.of("item-0","item-1"));
+        check(restart.thread("item-0")==null&&restart.getState().comments.isEmpty(),"cleanup removes archived thread and queued reply");
+        check(restart.thread("item-1")!=null&&restart.thread("item-2").archived,"cleanup preserves reopened and newly archived threads");
+        check(restart.deletedThreads().isEmpty(),"bulk deletion does not occupy recoverable trash");
+        check(restart.validateThreadBatch(List.of(fresh),"session","/tmp")==null,"cleanup frees one slot");
         System.out.println("ThreadArchive: "+checks+" checks passed");
     }
 }
