@@ -30,6 +30,13 @@ final class BridgeClient {
         JsonObject body = new JsonObject(); body.addProperty("id", pending.id); body.addProperty("instance", pending.instance);
         body.addProperty("sessionID", pending.sessionID); body.addProperty("hash", pending.hash); body.addProperty("text", pending.text);
         JsonArray turns=new JsonArray();for(var note:pending.comments){JsonObject turn=new JsonObject();turn.addProperty("threadID",note.discussionID());turn.addProperty("id",note.id);turn.addProperty("text",note.comment);turns.add(turn);}body.add("turns",turns);
+        JsonArray images=new JsonArray();for(var note:pending.comments)if(!note.screenshotHash.isEmpty()){
+            byte[] bytes;try{bytes=note.clipboardData.isEmpty()?screenshot(Path.of(note.screenshotPath)):java.util.Base64.getDecoder().decode(note.clipboardData);}catch(java.io.IOException|IllegalArgumentException error){throw new Rejected("Не удалось прочитать скриншот. Выбери его заново.");}
+            if(!imageHash(bytes).equals(note.screenshotHash))throw new Rejected("Скриншот изменился. Прикрепи его заново.");
+            var image=new JsonObject();image.addProperty("threadID",note.discussionID());image.addProperty("turnID",note.id);
+            image.addProperty("sha",note.screenshotHash);image.addProperty("data",java.util.Base64.getEncoder().encodeToString(bytes));images.add(image);
+        }
+        if(images.size()>0)body.add("images",images);
         body.addProperty("draftHash",pending.draftHash);
         return request(target, pending.submit?"/send":"/append", body.toString());
     }
@@ -45,6 +52,16 @@ final class BridgeClient {
         JsonObject result = parsed.getAsJsonObject();
         if (response.statusCode()!=200) throw new Rejected(result.has("error") ? result.get("error").getAsString() : "OpenCode отклонил перенос.");
         return result;
+    }
+    static byte[] screenshot(Path file)throws java.io.IOException{
+        if(!Files.isRegularFile(file)||Files.size(file)>2097152)throw new java.io.IOException("Нужен PNG или JPEG до 2 МиБ.");
+        byte[] bytes;try(var stream=Files.newInputStream(file)){bytes=stream.readNBytes(2097153);}
+        var hex=HexFormat.of().formatHex(bytes,0,Math.min(8,bytes.length));
+        if(bytes.length>2097152||!(hex.startsWith("89504e470d0a1a0a")||hex.startsWith("ffd8ff")))throw new java.io.IOException("Нужен PNG или JPEG до 2 МиБ.");
+        return bytes;
+    }
+    static String imageHash(byte[] bytes)throws java.security.NoSuchAlgorithmException{
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
     static String hash(String text) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }

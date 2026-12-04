@@ -36,14 +36,14 @@ def install(root,home,idea_config):
     plugins=list(server_settings.get('plugins',[]))
     if not any(ours(x) for x in plugins):plugins.append(uri)
     server_settings['plugins']=plugins
-    archive=(root/'dist' if (root/'dist').is_dir() else root)/'opencode-review-3.2.0.zip'
+    archive=(root/'dist' if (root/'dist').is_dir() else root)/'opencode-review-3.3.0.zip'
     with zipfile.ZipFile(archive) as z:
         jar=z.read('opencode-review/lib/opencode-review.jar')
     # Validate everything before changing any destination.
     import io
     with zipfile.ZipFile(io.BytesIO(jar)) as j:
         if '<id>dev.opencodereview</id>' not in j.read('META-INF/plugin.xml').decode():raise ValueError('Unexpected IDEA plugin identity')
-    for name in ['package.json','tui.js','protocol.mjs','rpc.js','threads.mjs','server.js']:
+    for name in ['package.json','tui.js','protocol.mjs','rpc.js','screenshots.mjs','threads.mjs','server.js']:
         write(bridge/name,(root/'opencode'/name).read_bytes())
     if cfg.exists():write(cfg,(json.dumps(settings,ensure_ascii=False,indent=2)+'\n').encode())
     write(server_cfg,(json.dumps(server_settings,ensure_ascii=False,indent=2)+'\n').encode())
@@ -53,7 +53,7 @@ def install(root,home,idea_config):
     ids=[s for s in ids if s.strip()!='dev.opencodereview']
     if 'dev.bbidea.draft.prototype' not in ids:ids.append('dev.bbidea.draft.prototype')
     write(disabled,('\n'.join(ids)+'\n').encode())
-    print('OpenCode Review 3.2.0 installed')
+    print('OpenCode Review 3.3.0 installed')
     print('IDEA: '+str(idea_config))
     print('OpenCode bridge: '+str(bridge))
     print('Existing settings retained; backups: '+str(len(backups)))

@@ -65,7 +65,7 @@ final class ThreadMessages extends JPanel implements Scrollable {
     void update(ReviewThread thread){
         List<Message> next=new ArrayList<>();unread.clear();
         for(var turn:thread.turns){
-            next.add(new Message(turn.id+"/user",false,turn.text));
+            next.add(new Message(turn.id+"/user",false,turn.text+(turn.screenshot?"\n\n📎 Скриншот отправлен":"")));
             if(!turn.answer.isEmpty()){
                 String key=turn.id+"/agent";next.add(new Message(key,true,turn.answer));
                 if(turn.readAnswerHash!=null&&!BridgeClient.hash(turn.answer).equals(turn.readAnswerHash)){

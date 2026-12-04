@@ -21,6 +21,7 @@ final class NewCommentComposer extends JPanel {
                 if (error == null) service.endEditing(id);
                 return error;
             }), () -> {});
+        form.enableImages(service,id);
         form.onChanged(text -> service.saveCreationDraft(id, text));
         form.autoSaveOnBlur(() -> WriteIntentReadAction.run(() -> {
             service.discardCreationDraft(id); service.endEditing(id);

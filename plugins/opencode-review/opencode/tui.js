@@ -10,7 +10,7 @@ export default Plugin.define({
   id: 'opencode-review-bridge',
   setup(context) {
     const prepare=async input=>{
-      try { return await context.client.rpc(ReviewRpc).prepare({sessionID:input.sessionID,turns:input.turns}); }
+      try { return await context.client.rpc(ReviewRpc).prepare({sessionID:input.sessionID,turns:input.turns,images:input.images??[]}); }
       catch { throw new Error('OpenCode отклонил подготовку комментариев. Очередь сохранена. Повтори отправку; если ошибка повторяется, перезапусти OpenCode и проверь журнал сервера.'); }
     };
     const bridge = createBridge(context, {
@@ -29,16 +29,16 @@ export default Plugin.define({
     const directory = process.env.OPENCODE_REVIEW_RUNTIME || join(homedir(), '.local', 'share', 'opencode-review', 'clients');
     mkdirSync(directory, {recursive:true, mode:0o700});
     const server = Bun.serve({
-      hostname:'127.0.0.1', port:0, maxRequestBodySize:600000,
+      hostname:'127.0.0.1', port:0, maxRequestBodySize:12000000,
       async fetch(request) {
         if (request.headers.has('origin') || request.headers.get('authorization') !== `Bearer ${token}`)
           return Response.json({error:'Unauthorized'}, {status:403});
         const url = new URL(request.url);
         try {
           if (request.method === 'GET' && url.pathname === '/status') {
-            let threads=false;try{const version=await context.client.rpc(ReviewRpc).ping({});threads=version.version==='3.2.0';}catch{}
+            let threads=false;try{const version=await context.client.rpc(ReviewRpc).ping({});threads=version.version==='3.3.0';}catch{}
             const status=bridge.status();
-            return Response.json({...status,threads,ready:status.ready&&threads,
+            return Response.json({...status,threads,screenshots:threads,ready:status.ready&&threads,
               error:!threads?'Серверный плагин Review не отвечает. Перезапусти OpenCode.':status.error});
           }
           if (request.method === 'POST' && url.pathname === '/threads') {

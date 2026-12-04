@@ -17,6 +17,8 @@ public final class ReviewComment {
     public String comment = "";
     /** UTF-8 Base64 only in persisted creation drafts; XMLB drops supplementary characters. */
     public String creationTextUtf8 = "";
+    public String clipboardData="";
+    public String screenshotPath="", screenshotHash="";
     public String replyContext = "";
     public String threadID = "", boundSessionID = "", boundDirectory = "";
     public int startLine = 1;
@@ -29,7 +31,7 @@ public final class ReviewComment {
     public ReviewComment() {}
 
     public ReviewComment(ReviewComment other) {
-        replyContext=other.replyContext;threadID=other.threadID;boundSessionID=other.boundSessionID;boundDirectory=other.boundDirectory;
+        clipboardData=other.clipboardData;screenshotPath=other.screenshotPath;screenshotHash=other.screenshotHash;replyContext=other.replyContext;threadID=other.threadID;boundSessionID=other.boundSessionID;boundDirectory=other.boundDirectory;
         creationTextUtf8 = other.creationTextUtf8;
         id = other.id; filePath = other.filePath; code = other.code; comment = other.comment;
         startLine = other.startLine; endLine = other.endLine;
@@ -74,7 +76,7 @@ public final class ReviewComment {
 
     /** Live anchors can move after submission without creating a new outgoing message. */
     public boolean sameMessage(ReviewComment other) {
-        return Objects.equals(id, other.id) && Objects.equals(filePath, other.filePath)
+        return Objects.equals(screenshotHash,other.screenshotHash) && Objects.equals(screenshotPath,other.screenshotPath) && Objects.equals(id, other.id) && Objects.equals(filePath, other.filePath)
             && Objects.equals(threadID,other.threadID) && Objects.equals(boundSessionID,other.boundSessionID) && Objects.equals(boundDirectory,other.boundDirectory)
             && Objects.equals(side, other.side) && Objects.equals(revision, other.revision)
             && Objects.equals(revisionLabel,other.revisionLabel) && Objects.equals(documentSnapshot,other.documentSnapshot)
@@ -89,7 +91,7 @@ public final class ReviewComment {
             + "Фрагменты ниже — снимки кода на момент добавления комментариев.\n");
         for (int i = 0; i < comments.size(); i++) {
             ReviewComment note = comments.get(i);
-            text.append("\n## Комментарий ").append(i + 1).append("\n[OpenCodeReview thread=").append(note.discussionID()).append(" turn=").append(note.id).append("]\nФайл: ").append(note.filePath)
+            text.append("\n## Комментарий ").append(i + 1).append("\n[OpenCodeReview thread=").append(note.discussionID()).append(" turn=").append(note.id).append("]\n").append(note.screenshotHash.isEmpty()?"":"[Screenshot sha256="+note.screenshotHash+"]\nИзображение: "+note.id+" (приложено к этому вопросу)\n").append("Файл: ").append(note.filePath)
                 .append("\nСторона: ").append(note.sideLabel()).append(note.revisionLabel.isEmpty() ? "" : " · " + note.revisionLabel)
                 .append("\nСтроки: ").append(note.startLine).append('–').append(note.endLine).append('\n');
             if (!note.replyContext.isEmpty()) text.append("Контекст предыдущего обмена (цитата, не новое сообщение):\n").append(note.replyContext).append("\n\n");
