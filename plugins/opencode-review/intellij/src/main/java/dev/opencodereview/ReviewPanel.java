@@ -102,6 +102,7 @@ final class ReviewPanel extends JPanel implements Disposable {
             if(service.windows.focus(id))return;
             var note=service.activateThread(id);if(note!=null)service.navigate(note);
         }),(id,archived)->WriteIntentReadAction.run(()->service.setThreadArchived(id,archived)),this::threadChangesMenu);
+        overview.onClearArchive(service::confirmClearArchive);
         JPanel queuePage=new JPanel(new BorderLayout(0,JBUI.scale(8)));queuePage.add(top,BorderLayout.NORTH);queuePage.add(scroll,BorderLayout.CENTER);
         tabs.addTab("Комментарии",queuePage);tabs.addTab("Обсуждения",overview);add(tabs,BorderLayout.CENTER);
         message.setFont(recipient.getFont());message.setForeground(ReviewUi.muted());message.setVisible(false);
@@ -165,7 +166,7 @@ final class ReviewPanel extends JPanel implements Disposable {
             cards.revalidate();cards.repaint();
         }
         for(Component component:cards.getComponents())if(component instanceof Card card){card.include.setEnabled(!busy&&!pending);card.close.setEnabled(!busy&&!pending);card.image.setEnabled(!busy&&!pending);}
-        var threads=service.threads();overview.update(threads,service.selectedThreadID());
+        var threads=service.threads();overview.update(threads,service.selectedThreadID());overview.setArchiveClearEnabled(!busy&&!pending);
         long active=ReviewThread.activeCount(threads),unread=ReviewThread.unreadCount(threads);
         tabs.setTitleAt(1,"Обсуждения · "+active);tabs.setUnreadAt(1,unread);
         tabs.setToolTipTextAt(1,"Активные обсуждения: "+active+" · С непрочитанными ответами: "+unread);

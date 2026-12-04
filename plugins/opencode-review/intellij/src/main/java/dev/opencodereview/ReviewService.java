@@ -652,17 +652,40 @@ public final class ReviewService implements PersistentStateComponent<ReviewServi
             var payload = Base64.getEncoder().encodeToString(JSON.toJson(saved).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             deleted.addFirst(new Archived(describe(saved),payload));
             if(deleted.size()>3) deleted.removeLast();
-            if(!state.removedThreadIDs.contains(id))state.removedThreadIDs.add(id);
-            Set<String> removed=new HashSet<>();removed.add(id);
-            for(var note:state.comments)if(note.discussionID().equals(id))removed.add(note.id);
-            state.threads.removeIf(t->t.id.equals(id));
-            if(Objects.equals(selectedThreadID,id))selectedThreadID=null;
-            state.comments.removeIf(n->n.discussionID().equals(id));
-            state.lastTransferred.removeIf(n->n.discussionID().equals(id));
-            state.trash.removeIf(n->n.discussionID().equals(id));
-            if(state.trash.stream().noneMatch(n->Objects.equals(n.id,lastDeletedID)))lastDeletedID=null;
-            for(String noteID:removed){var marker=anchors.remove(noteID);if(marker!=null)marker.dispose();}
+            removeDiscussions(Set.of(id));
         }changed();
+    }
+    void confirmClearArchive(){
+        if(pending()!=null)return;
+        Set<String> ids=new HashSet<>();
+        for(var thread:threads())if(thread.archived)ids.add(thread.id);
+        if(ids.isEmpty())return;
+        int answer=Messages.showDialog(project,
+            "Завершённых обсуждений к удалению: "+ids.size()+".\nИстория и неотправленные ответы будут удалены из IDEA без возможности восстановления.\nАктивные треды, корзина удалённых обсуждений и сообщения в OpenCode останутся.",
+            "Очистить архив обсуждений?",new String[]{"Очистить архив","Отмена"},1,Messages.getWarningIcon());
+        if(answer==0)com.intellij.openapi.application.WriteIntentReadAction.run(()->clearArchive(ids));
+    }
+    void clearArchive(Set<String> confirmed){
+        synchronized(this){
+            if(state.pending!=null)return;
+            Set<String> archived=new HashSet<>();
+            for(var thread:state.threads)if(thread.archived&&confirmed.contains(thread.id))archived.add(thread.id);
+            if(archived.isEmpty())return;
+            removeDiscussions(archived);
+        }changed();
+    }
+    /** Must hold the service lock. Bulk cleanup deliberately skips the recoverable trash. */
+    private void removeDiscussions(Set<String> ids){
+        for(String id:ids)if(!state.removedThreadIDs.contains(id))state.removedThreadIDs.add(id);
+        Set<String> removed=new HashSet<>(ids);
+        for(var note:state.comments)if(ids.contains(note.discussionID()))removed.add(note.id);
+        state.threads.removeIf(t->ids.contains(t.id));
+        if(selectedThreadID!=null&&ids.contains(selectedThreadID))selectedThreadID=null;
+        state.comments.removeIf(n->ids.contains(n.discussionID()));
+        state.lastTransferred.removeIf(n->ids.contains(n.discussionID()));
+        state.trash.removeIf(n->ids.contains(n.discussionID()));
+        if(state.trash.stream().noneMatch(n->Objects.equals(n.id,lastDeletedID)))lastDeletedID=null;
+        for(String noteID:removed){var marker=anchors.remove(noteID);if(marker!=null)marker.dispose();}
     }
     record DeletedEntry(String id, String location, String question) {}
     private static DeletedDiscussion unpack(String payload) {
